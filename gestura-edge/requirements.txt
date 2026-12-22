@@ -6,7 +6,8 @@ opencv-python>=4.10.0
 vosk>=0.3.45
 sounddevice>=0.4.6
 pyttsx3>=2.91
-# Hardware Raspberry Pi 4 (aktifkan saat di Raspberry Pi):
+# Wake-word & Hardware Raspberry Pi 4 (opsional/aktifkan sesuai perangkat):
+# openwakeword>=0.6.0
 # RPi.GPIO>=0.7.1
 # vl53l5cx-ctypes>=0.0.4
 # tinytuya>=1.15.1

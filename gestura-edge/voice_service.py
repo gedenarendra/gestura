@@ -8,11 +8,32 @@ import os
 import queue
 import re
 import threading
+import time
 import urllib.request
 import zipfile
 from typing import Optional
 
 VOSK_MODEL_URL = "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip"
+DEFAULT_WAKE_PHRASES = (
+    "hey gestura",
+    "hey gesture",
+    "hey jess shura",
+    "hey jess sure",
+    "hey guess torah",
+    "hey just era",
+    "hey villa",
+    "hey concierge",
+)
+
+
+def strip_wake_phrase(text: str, wake_phrases=DEFAULT_WAKE_PHRASES) -> tuple[bool, str]:
+    """Memeriksa apakah teks mengandung frasa pemicu dua bagian dan mengembalikan sisa perintah."""
+    norm = (text or "").strip().lower()
+    for phrase in wake_phrases:
+        if phrase in norm:
+            after = norm.split(phrase, 1)[1].strip(" ,.")
+            return True, after
+    return False, norm
 
 
 def parse_voice_intent(transcript: str) -> Optional[dict]:
@@ -81,6 +102,12 @@ def parse_voice_intent(transcript: str) -> Optional[dict]:
 class VoiceService:
     def __init__(self, vosk_model_path: str = "./models/vosk-model-small-en-us-0.15"):
         self.vosk_model_path = vosk_model_path
+        self.wake_word_enabled = os.getenv("WAKE_WORD_ENABLED", "true").lower() == "true"
+        raw_phrases = os.getenv("WAKE_PHRASES", ",".join(DEFAULT_WAKE_PHRASES))
+        self.wake_phrases = tuple(p.strip().lower() for p in raw_phrases.split(",") if p.strip())
+        self._awake = False
+        self._oww_model = None
+
         self._queue: queue.Queue = queue.Queue(maxsize=64)
         self._lock = threading.Lock()
         self._stream = None
@@ -95,7 +122,23 @@ class VoiceService:
         except Exception:
             self._tts = None
 
+        if self.wake_word_enabled:
+            self._init_openwakeword()
+
         self._init_vosk_mic()
+
+    def _init_openwakeword(self):
+        try:
+            from openwakeword.model import Model as OwwModel  # type: ignore
+
+            self._oww_model = OwwModel()
+            print("[VoiceService] openWakeWord aktif untuk deteksi wake-word lokal.")
+        except Exception:
+            self._oww_model = None
+            print(
+                f"[VoiceService] Wake-word gating aktif via frasa pemicu {self.wake_phrases} "
+                "(cukup sekali untuk membuka kunci)."
+            )
 
     def _init_vosk_mic(self):
         try:
@@ -153,7 +196,8 @@ class VoiceService:
                     pass
                 self.drain_queue()
                 self._active = False
-                print("[VoiceService] Mikrofon dimatikan (Sound OFF).")
+                self._awake = False
+                print("[VoiceService] Mikrofon dimatikan (Sound OFF / terkunci ulang).")
             elif active and not getattr(self, "_active", False):
                 try:
                     self.drain_queue()
@@ -163,8 +207,46 @@ class VoiceService:
                 except Exception:
                     pass
 
+    def _check_oww_audio(self, pcm_bytes: bytes):
+        if not self._oww_model:
+            return
+        try:
+            import numpy as np  # type: ignore
+
+            audio_int16 = np.frombuffer(pcm_bytes, dtype=np.int16)
+            preds = self._oww_model.predict(audio_int16)
+            if any(score >= 0.5 for score in preds.values()):
+                if not self._awake:
+                    self._awake = True
+                    print("[VoiceService] openWakeWord terdeteksi! Sesi suara terbuka.")
+        except Exception:
+            pass
+
+    def _parse_gated_text(self, text: str) -> Optional[dict]:
+        if not text:
+            return None
+        if not self.wake_word_enabled:
+            return parse_voice_intent(text)
+
+        woke, command_text = strip_wake_phrase(text, self.wake_phrases)
+        if woke:
+            just_unlocked = not self._awake
+            self._awake = True
+            if just_unlocked:
+                print("[VoiceService] Wake-word terdeteksi! Sesi suara terbuka.")
+            if command_text:
+                return parse_voice_intent(command_text)
+            if just_unlocked:
+                return {"action": "wake_up", "transcript": text}
+            return None
+
+        if self._awake:
+            return parse_voice_intent(text)
+
+        return None
+
     def poll_intent(self) -> Optional[dict]:
-        """Membaca buffer audio di RAM dan mengembalikan intent jika perintah terdeteksi."""
+        """Membaca buffer audio di RAM dan mengembalikan intent jika wake-word & perintah terdeteksi."""
         with self._lock:
             if not self._recognizer or not self._stream or not getattr(self, "_active", False):
                 return None
@@ -172,18 +254,21 @@ class VoiceService:
             detected_intent = None
             while not self._queue.empty():
                 data = self._queue.get_nowait()
+                if self.wake_word_enabled:
+                    self._check_oww_audio(data)
+
                 if self._recognizer.AcceptWaveform(data):
                     res = json.loads(self._recognizer.Result())
                     text = res.get("text", "")
                     if text:
                         print(f"[VoiceService] Terdengar: '{text}'")
-                    intent = parse_voice_intent(text)
+                    intent = self._parse_gated_text(text)
                     if intent and intent.get("action") != self._last_partial_action:
                         detected_intent = intent
                     self._last_partial_action = None
                 else:
                     partial = json.loads(self._recognizer.PartialResult()).get("partial", "")
-                    intent = parse_voice_intent(partial)
+                    intent = self._parse_gated_text(partial)
                     if intent and intent.get("action") != self._last_partial_action:
                         print(f"[VoiceService] Perintah cepat terdeteksi: '{partial}'")
                         self._last_partial_action = intent.get("action")

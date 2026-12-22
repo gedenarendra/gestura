@@ -23,7 +23,7 @@ Docker Compose akan otomatis:
 1. Menjalankan **PostgreSQL** (`5432`) hingga sehat (*healthy*).
 2. Menjalankan **gestura-be** (`4000`), melakukan `prisma db push` & `seed` data awal otomatis.
 3. Menjalankan **gestura-fe** (`5000`) & **gestura-staff** (`5173`) dalam mode development (*hot-reload*).
-4. Menjalankan **gestura-edge** (`8765`) dalam mode simulasi lokal (*headless-safe*).
+4. Jika ingin menjalankan simulator `gestura-edge` (*headless-safe*) di dalam Docker, gunakan `docker compose --profile sim up --build`. Untuk demo webcam & mikrofon lokal (Vosk/MediaPipe), jalankan `gestura-edge` langsung di host sesuai panduan di bawah.
 
 ### Akses Aplikasi
 - **Panel Kamar Tamu**: `http://localhost:5000`

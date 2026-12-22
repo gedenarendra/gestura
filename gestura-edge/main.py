@@ -6,6 +6,8 @@ Menjalankan:
 """
 
 import asyncio
+import hashlib
+import hmac
 import json
 import os
 import requests
@@ -23,7 +25,9 @@ BACKEND_URL = os.getenv("BACKEND_URL", "http://localhost:4000/api/v1")
 DEVICE_ID = os.getenv("DEVICE_ID", "22222222-2222-4222-8222-222222222101")
 ROOM_ID = os.getenv("ROOM_ID", "33333333-3333-4333-8333-333333333101")
 FIRMWARE_VERSION = os.getenv("FIRMWARE_VERSION", "1.0.0-mvp")
+OTA_SIGNING_SECRET = os.getenv("OTA_SIGNING_SECRET", "gestura-dev-ota-signing-secret")
 EDGE_WS_PORT = int(os.getenv("EDGE_WS_PORT", "8765"))
+PENDING_OTA_ACK = None
 
 hardware = HardwareService(simulation_mode=SIMULATION_MODE)
 gesture = GestureService(simulation_mode=SIMULATION_MODE)
@@ -33,16 +37,39 @@ CONNECTED_CLIENTS = set()
 HTTP_SESSION = requests.Session()
 
 
+def _verify_ota_signature(ota_state: dict) -> bool:
+    target = ota_state.get("pendingVersion")
+    issued_at = ota_state.get("issuedAt")
+    signature = ota_state.get("signature")
+    if not (target and issued_at and signature):
+        return False
+    expected = hmac.new(
+        OTA_SIGNING_SECRET.encode("utf-8"),
+        f"{DEVICE_ID}:{target}:{issued_at}".encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    return hmac.compare_digest(expected, str(signature))
+
+
 def _post_heartbeat(sensors: dict, timeout: float = 3.0) -> dict | None:
+    global PENDING_OTA_ACK
+    payload = {
+        "firmware_version": FIRMWARE_VERSION,
+        "privacy_shield_status": {
+            **sensors,
+            "gestureMode": gesture.sensor_mode,
+        },
+    }
+    if PENDING_OTA_ACK is not None:
+        payload["ota_ack"] = PENDING_OTA_ACK
+
     resp = HTTP_SESSION.post(
         f"{BACKEND_URL}/devices/{DEVICE_ID}/heartbeat",
-        json={
-            "firmware_version": FIRMWARE_VERSION,
-            "privacy_shield_status": sensors,
-        },
+        json=payload,
         timeout=timeout,
     )
     if resp.ok:
+        PENDING_OTA_ACK = None
         return resp.json()
     return None
 
@@ -167,6 +194,22 @@ async def heartbeat_loop():
         try:
             updated_device = await asyncio.to_thread(_post_heartbeat, sensors, 3.0)
             if updated_device:
+                global FIRMWARE_VERSION, PENDING_OTA_ACK
+                ota_state = updated_device.get("ota_state") or {}
+                if ota_state.get("status") in ("pending", "rollback_pending"):
+                    target_ver = ota_state.get("pendingVersion")
+                    if _verify_ota_signature(ota_state):
+                        print(f"[Edge OTA] Signature HMAC-SHA256 valid. Menerapkan {target_ver}...")
+                        FIRMWARE_VERSION = str(target_ver)
+                        PENDING_OTA_ACK = {"version": FIRMWARE_VERSION, "status": "applied"}
+                    else:
+                        print(f"[Edge OTA] Signature tidak valid untuk {target_ver}! Menolak.")
+                        PENDING_OTA_ACK = {
+                            "version": str(target_ver or ""),
+                            "status": "rejected",
+                            "reason": "Invalid HMAC-SHA256 signature",
+                        }
+
                 backend_shield = updated_device.get("privacy_shield_status") or {}
                 before = _shield_tuple(hardware.read_sensors())
                 if "vacantMode" in backend_shield:

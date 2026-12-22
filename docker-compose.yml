@@ -30,6 +30,7 @@ services:
       DATABASE_URL: "postgresql://gestura:gestura_dev_password@postgres:5432/gestura_db?schema=public"
       JWT_SECRET: "gestura-dev-jwt-secret-change-in-production"
       DEVICE_JWT_SECRET: "gestura-dev-device-secret-change-in-production"
+      OTA_SIGNING_SECRET: "gestura-dev-ota-signing-secret"
       CORS_ORIGINS: "http://localhost:5000,http://localhost:5173,http://localhost:5174"
     ports:
       - "4000:4000"
@@ -71,6 +72,8 @@ services:
       - ./gestura-staff/src:/app/src
 
   gestura-edge:
+    profiles:
+      - sim
     build:
       context: ./gestura-edge
     container_name: gestura-edge

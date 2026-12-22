@@ -49,14 +49,21 @@ def _map_active_zone(val: float, margin: float) -> float:
 class GestureService:
     def __init__(self, simulation_mode: bool = True):
         self.simulation_mode = simulation_mode
+        self.sensor_mode = "simulated"
         self._lock = threading.Lock()
         self._cap = None
+        self._tof = None
         self._hands = None
         self._landmarker = None
         self._mp = None
         self._smooth_x = 0.5
         self._smooth_y = 0.5
         self._has_prev = False
+
+        pref = os.getenv("GESTURE_SENSOR", "auto").lower()
+        if not self.simulation_mode and pref in ("auto", "tof"):
+            if self._init_tof_sensor():
+                return
 
         try:
             import cv2  # type: ignore
@@ -97,18 +104,50 @@ class GestureService:
         except Exception as exc:
             print(f"[GestureService] MediaPipe/OpenCV tidak aktif ({exc}).")
 
+    def _init_tof_sensor(self) -> bool:
+        try:
+            import vl53l5cx_ctypes as vl53l5cx  # type: ignore
+
+            tof = vl53l5cx.VL53L5CX()
+            if not tof.is_alive():
+                return False
+            tof.init()
+            tof.set_resolution(vl53l5cx.RESOLUTION_8X8)
+            tof.set_ranging_frequency_hz(15)
+            tof.start_ranging()
+            self._tof = tof
+            self.sensor_mode = "tof_vl53l5cx"
+            print("[GestureService] Sensor ToF VL53L5CX 8x8 aktif.")
+            return True
+        except Exception as exc:
+            print(f"[GestureService] ToF VL53L5CX tidak terdeteksi ({exc}), fallback ke MediaPipe.")
+            return False
+
     def _open_camera(self):
         if self._cap is not None or (not self._hands and not self._landmarker):
             return
         cap = self._cv2.VideoCapture(0)
         if not cap.isOpened():
+            self.sensor_mode = "simulated"
             print("[GestureService] Webcam tidak terdeteksi; mode siaga tanpa kamera.")
         else:
             self._cap = cap
+            self.sensor_mode = "mediapipe_webcam"
             print("[GestureService] Webcam & MediaPipe HandLandmarker aktif (Mode Telunjuk).")
 
     def set_active(self, active: bool):
         with self._lock:
+            if self._tof is not None:
+                try:
+                    if not active:
+                        self._tof.stop_ranging()
+                        self._has_prev = False
+                    else:
+                        self._tof.start_ranging()
+                except Exception:
+                    pass
+                return
+
             if not active:
                 if self._cap is not None:
                     self._cap.release()
@@ -139,9 +178,34 @@ class GestureService:
             "ts": time.time(),
         }
 
+    def _poll_tof_cursor(self) -> dict:
+        if not self._tof or not self._tof.data_ready():
+            return {"x": self._smooth_x, "y": self._smooth_y, "visible": self._has_prev}
+        data = self._tof.get_data()
+        distances = getattr(data, "distance_mm", None)
+        if not distances:
+            return {"x": self._smooth_x, "y": self._smooth_y, "visible": False}
+        # Cari zona terdekat pada matriks 8x8 dalam jarak tangan (80mm - 600mm)
+        best_idx = -1
+        best_mm = 600
+        for idx in range(min(64, len(distances))):
+            d = distances[idx]
+            if 80 <= d < best_mm:
+                best_mm = d
+                best_idx = idx
+        if best_idx < 0:
+            self._has_prev = False
+            return {"x": self._smooth_x, "y": self._smooth_y, "visible": False}
+        row, col = divmod(best_idx, 8)
+        raw_x = 1.0 - (col + 0.5) / 8.0
+        raw_y = (row + 0.5) / 8.0
+        return self._update_smoothed_cursor(raw_x, raw_y)
+
     def poll_cursor(self) -> dict:
-        """Mengembalikan koordinat ujung jari telunjuk saat pose menunjuk aktif."""
+        """Mengembalikan koordinat kursor dari ToF VL53L5CX atau ujung jari telunjuk MediaPipe."""
         with self._lock:
+            if self._tof is not None:
+                return self._poll_tof_cursor()
             if not self._cap or (not self._hands and not self._landmarker):
                 return {"x": self._smooth_x, "y": self._smooth_y, "visible": False}
 

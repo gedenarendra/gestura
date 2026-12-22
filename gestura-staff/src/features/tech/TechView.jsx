@@ -1,6 +1,10 @@
-import React from "react";
+import React, { useState } from "react";
 
-export function TechView({ devices, onRefresh }) {
+export function TechView({ devices, onRefresh, onDeployOta, onRollbackOta }) {
+  const [otaVersions, setOtaVersions] = useState({});
+
+  const getVersionInput = (dev) =>
+    otaVersions[dev.id] ?? (dev.firmware_version === "1.0.1-ota" ? "1.0.2-ota" : "1.0.1-ota");
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -65,6 +69,19 @@ export function TechView({ devices, onRefresh }) {
                     {shield.temperatureC ? `${shield.temperatureC}°C` : "—"}
                   </p>
                 </div>
+                <div className="rounded-xl bg-[#f8f9f6] p-3">
+                  <span className="text-[#566861]">Sensor PIR AM312 &amp; Gestur</span>
+                  <p className="mt-0.5 font-semibold text-[#142520]">
+                    {shield.motionDetected ? "Gerak Terdeteksi" : "Hening"} ·{" "}
+                    {shield.gestureMode || "sim"}
+                  </p>
+                </div>
+                <div className="rounded-xl bg-[#f8f9f6] p-3">
+                  <span className="text-[#566861]">Tuya WiFi IR Blaster</span>
+                  <p className="mt-0.5 font-semibold text-[#142520]">
+                    {shield.irLastCommand || "Standby"}
+                  </p>
+                </div>
               </div>
 
               <div className="mt-3 flex flex-wrap gap-2 text-xs font-medium">
@@ -90,6 +107,53 @@ export function TechView({ devices, onRefresh }) {
                   Mode Kosong: {shield.vacantMode ? "Ya" : "Tidak"}
                 </span>
               </div>
+
+              {/* Kontrol Pembaruan OTA Bertanda Tangan (HMAC-SHA256) & Rollback */}
+              {(onDeployOta || onRollbackOta) && (
+                <div className="mt-4 rounded-xl border border-[#1f746f]/12 bg-[#f8f9f6] p-3 text-xs">
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <span className="font-semibold text-[#142520]">
+                      Pembaruan OTA Bertanda Tangan (HMAC-SHA256)
+                    </span>
+                    {dev.ota_state?.status && (
+                      <span className="rounded-md bg-[#185752]/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-[#185752]">
+                        {dev.ota_state.status}
+                        {dev.ota_state.pendingVersion ? ` → ${dev.ota_state.pendingVersion}` : ""}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      value={getVersionInput(dev)}
+                      onChange={(e) =>
+                        setOtaVersions((prev) => ({ ...prev, [dev.id]: e.target.value }))
+                      }
+                      placeholder="1.0.1-ota"
+                      className="w-32 rounded-lg border border-[#1f746f]/25 bg-white px-2.5 py-1.5 font-mono text-xs text-[#142520]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => onDeployOta?.(dev.id, getVersionInput(dev))}
+                      className="cursor-pointer rounded-lg bg-[#185752] px-3 py-1.5 font-semibold text-white hover:bg-[#134642]"
+                    >
+                      Deploy OTA
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onRollbackOta?.(dev.id)}
+                      className="cursor-pointer rounded-lg border border-amber-600/30 bg-amber-50 px-3 py-1.5 font-semibold text-amber-800 hover:bg-amber-100"
+                    >
+                      Rollback
+                    </button>
+                  </div>
+                  {dev.ota_state?.signature && (
+                    <p className="mt-1.5 truncate font-mono text-[10px] text-[#566861]">
+                      Sig: {dev.ota_state.signature}
+                    </p>
+                  )}
+                </div>
+              )}
 
               <p className="mt-3 text-[11px] text-[#566861]">
                 Heartbeat terakhir:{" "}

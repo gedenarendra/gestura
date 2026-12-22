@@ -14,6 +14,7 @@ import { GestureDwellOverlay } from "./features/gesture-cursor/GestureDwellOverl
 import { useEdgeSocket } from "./features/gesture-cursor/useEdgeSocket";
 import { VoiceGuideModal } from "./features/voice-control/VoiceGuideModal";
 import { useVoiceCommands } from "./features/voice-control/useVoiceCommands";
+import { parseVoiceTranscript } from "./features/voice-control/voiceIntentParser";
 import { useRoomSession } from "./features/room-control/useRoomSession";
 import { useToast } from "./shared/hooks/useToast";
 import { DEFAULT_ROOM_ID, createServiceRequest, sendRoomControl } from "./shared/services/api";
@@ -91,7 +92,10 @@ function App() {
       if (!intent?.action) return;
       setInputMode("voice");
 
-      if (intent.action === "go_back") {
+      if (intent.action === "wake_up") {
+        showToast("Gestura aktif, silakan ucapkan perintah.");
+      } else if (intent.action === "go_back") {
+        setShowVoiceGuide(false);
         setCurrentScreen("landing");
         showToast("Kembali ke menu utama");
       } else if (intent.action === "open_screen" && intent.screen) {
@@ -148,7 +152,7 @@ function App() {
     [handleSleepMode, session, showToast]
   );
 
-  const { sendToEdge } = useEdgeSocket({
+  const { edgeWsRef, sendToEdge } = useEdgeSocket({
     shutterClosed: session.privacyShield.shutterClosed,
     micMuted: session.privacyShield.micMuted,
     vacantMode: session.vacantMode,
@@ -171,11 +175,30 @@ function App() {
   });
   sendToEdgeRef.current = sendToEdge;
 
+  // Nonaktifkan Web Speech API browser secara default demi kepatuhan UU PDP (suara diproses lokal oleh Vosk di gestura-edge)
+  const enableBrowserSpeech = import.meta.env.VITE_ENABLE_BROWSER_SPEECH === "true";
   useVoiceCommands({
-    enabled: !session.privacyShield.micMuted && !session.vacantMode,
+    enabled: enableBrowserSpeech && !session.privacyShield.micMuted && !session.vacantMode,
     onIntent: handleVoiceIntent,
     onToast: showToast,
   });
+
+  const handleSimulateVoice = useCallback(
+    (transcript) => {
+      if (session.privacyShield.micMuted || session.vacantMode) {
+        showToast("Mikrofon sedang dimatikan (Privacy Shield aktif).");
+        return;
+      }
+      if (edgeWsRef.current?.readyState === 1) {
+        sendToEdge("simulate_voice", { transcript });
+      } else {
+        const intent = parseVoiceTranscript(transcript);
+        if (intent) handleVoiceIntent(intent);
+      }
+      setShowVoiceGuide(false);
+    },
+    [edgeWsRef, handleVoiceIntent, sendToEdge, session.privacyShield.micMuted, session.vacantMode, showToast]
+  );
 
   useEffect(() => {
     return () => {
@@ -237,7 +260,12 @@ function App() {
         />
       )}
 
-      {showVoiceGuide && <VoiceGuideModal onClose={() => setShowVoiceGuide(false)} />}
+      {showVoiceGuide && (
+        <VoiceGuideModal
+          onClose={() => setShowVoiceGuide(false)}
+          onSimulateVoice={handleSimulateVoice}
+        />
+      )}
 
       <GestureDwellOverlay
         cursorRef={gestureCursorRef}

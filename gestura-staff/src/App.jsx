@@ -99,7 +99,32 @@ export default function App() {
     if (!token || !user) return undefined;
     const controller = new AbortController();
     loadInitialData(controller.signal);
-    return () => controller.abort();
+    const handleDeployOta = async (deviceId, targetVersion) => {
+    try {
+      const updated = await apiRequest(`/devices/${deviceId}/ota`, {
+        method: "POST",
+        token,
+        body: { target_version: targetVersion },
+      });
+      setDevices((prev) => prev.map((d) => (d.id === deviceId ? { ...d, ...updated } : d)));
+    } catch (err) {
+      setActionError(err.message || "Gagal mengirim pembaruan OTA.");
+    }
+  };
+
+  const handleRollbackOta = async (deviceId) => {
+    try {
+      const updated = await apiRequest(`/devices/${deviceId}/ota/rollback`, {
+        method: "POST",
+        token,
+      });
+      setDevices((prev) => prev.map((d) => (d.id === deviceId ? { ...d, ...updated } : d)));
+    } catch (err) {
+      setActionError(err.message || "Gagal melakukan rollback OTA.");
+    }
+  };
+
+  return () => controller.abort();
   }, [loadInitialData, token, user]);
 
   const handleWsMessage = useCallback(
@@ -210,7 +235,32 @@ export default function App() {
     });
 
   if (!auth) {
-    return (
+    const handleDeployOta = async (deviceId, targetVersion) => {
+    try {
+      const updated = await apiRequest(`/devices/${deviceId}/ota`, {
+        method: "POST",
+        token,
+        body: { target_version: targetVersion },
+      });
+      setDevices((prev) => prev.map((d) => (d.id === deviceId ? { ...d, ...updated } : d)));
+    } catch (err) {
+      setActionError(err.message || "Gagal mengirim pembaruan OTA.");
+    }
+  };
+
+  const handleRollbackOta = async (deviceId) => {
+    try {
+      const updated = await apiRequest(`/devices/${deviceId}/ota/rollback`, {
+        method: "POST",
+        token,
+      });
+      setDevices((prev) => prev.map((d) => (d.id === deviceId ? { ...d, ...updated } : d)));
+    } catch (err) {
+      setActionError(err.message || "Gagal melakukan rollback OTA.");
+    }
+  };
+
+  return (
       <LoginView
         loginError={loginError}
         onLogin={async (creds) => {
@@ -220,6 +270,31 @@ export default function App() {
       />
     );
   }
+
+  const handleDeployOta = async (deviceId, targetVersion) => {
+    try {
+      const updated = await apiRequest(`/devices/${deviceId}/ota`, {
+        method: "POST",
+        token,
+        body: { target_version: targetVersion },
+      });
+      setDevices((prev) => prev.map((d) => (d.id === deviceId ? { ...d, ...updated } : d)));
+    } catch (err) {
+      setActionError(err.message || "Gagal mengirim pembaruan OTA.");
+    }
+  };
+
+  const handleRollbackOta = async (deviceId) => {
+    try {
+      const updated = await apiRequest(`/devices/${deviceId}/ota/rollback`, {
+        method: "POST",
+        token,
+      });
+      setDevices((prev) => prev.map((d) => (d.id === deviceId ? { ...d, ...updated } : d)));
+    } catch (err) {
+      setActionError(err.message || "Gagal melakukan rollback OTA.");
+    }
+  };
 
   return (
     <div className="min-h-screen bg-[#e8f1ec] text-[#142520]">
@@ -330,7 +405,12 @@ export default function App() {
           />
         )}
         {activeTab === "gestura_tech" && (
-          <TechView devices={devices} onRefresh={() => loadInitialData()} />
+          <TechView
+            devices={devices}
+            onRefresh={() => loadInitialData()}
+            onDeployOta={handleDeployOta}
+            onRollbackOta={handleRollbackOta}
+          />
         )}
       </main>
     </div>

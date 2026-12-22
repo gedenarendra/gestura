@@ -29,6 +29,7 @@ model Device {
   firmware_version      String    @default("1.0.0") @db.VarChar(50)
   last_heartbeat        DateTime? @db.Timestamptz(6)
   privacy_shield_status Json      @default("{\"shutterClosed\":false,\"micMuted\":false,\"vacantMode\":false}")
+  ota_state             Json      @default("{}")
 
   room Room?
 

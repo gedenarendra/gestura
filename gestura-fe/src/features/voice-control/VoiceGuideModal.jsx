@@ -1,6 +1,48 @@
 import React from "react";
 
-export function VoiceGuideModal({ onClose }) {
+const NAV_COMMANDS = [
+  "room service",
+  "spa booking",
+  "climate",
+  "lighting",
+  "curtains",
+  "privacy",
+  "receptionist",
+  "back",
+  "go back",
+];
+
+const ACTION_COMMANDS = [
+  "sleep mode",
+  "set ac to 22",
+  "turn off lights",
+  "turn on lights",
+  "open curtains",
+  "close curtains",
+  "emergency",
+  "disable gesture",
+  "mute mic",
+];
+
+export function VoiceGuideModal({ onClose, onSimulateVoice }) {
+  const renderList = (commands) =>
+    commands.map((cmd) => (
+      <li key={cmd}>
+        {onSimulateVoice ? (
+          <button
+            type="button"
+            onClick={() => onSimulateVoice(cmd)}
+            className="cursor-pointer rounded px-1 py-0.5 text-left underline decoration-[#185752]/40 underline-offset-2 hover:bg-[#185752]/10"
+            title="Klik untuk simulasi perintah suara lokal"
+          >
+            &ldquo;{cmd}&rdquo;
+          </button>
+        ) : (
+          <span>&ldquo;{cmd}&rdquo;</span>
+        )}
+      </li>
+    ));
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
@@ -11,9 +53,16 @@ export function VoiceGuideModal({ onClose }) {
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-3 flex items-center justify-between">
-          <h3 className="m-0 text-lg font-bold text-[#185752]">
-            Daftar Perintah Suara (Lokal)
-          </h3>
+          <div>
+            <h3 className="m-0 text-lg font-bold text-[#185752]">
+              Daftar Perintah Suara (Lokal)
+            </h3>
+            {onSimulateVoice && (
+              <p className="m-0 text-[11px] text-[#566861]">
+                Ucapkan ke mikrofon Vosk atau klik perintah untuk simulasi lokal
+              </p>
+            )}
+          </div>
           <button
             type="button"
             onClick={onClose}
@@ -26,27 +75,13 @@ export function VoiceGuideModal({ onClose }) {
           <div className="rounded-xl bg-[#e8f1ec] p-2.5">
             <strong>Navigasi Layar</strong>
             <ul className="mt-1 mb-0 list-disc pl-4 space-y-0.5">
-              <li>&ldquo;room service&rdquo;</li>
-              <li>&ldquo;spa booking&rdquo;</li>
-              <li>&ldquo;climate&rdquo;</li>
-              <li>&ldquo;lighting&rdquo;</li>
-              <li>&ldquo;curtains&rdquo;</li>
-              <li>&ldquo;privacy&rdquo;</li>
-              <li>&ldquo;receptionist&rdquo;</li>
-              <li><strong>&ldquo;back&rdquo; / &ldquo;go back&rdquo;</strong></li>
+              {renderList(NAV_COMMANDS)}
             </ul>
           </div>
           <div className="rounded-xl bg-[#e8f1ec] p-2.5">
             <strong>Kontrol Cepat</strong>
             <ul className="mt-1 mb-0 list-disc pl-4 space-y-0.5">
-              <li>&ldquo;sleep mode&rdquo;</li>
-              <li>&ldquo;set AC to 22&rdquo;</li>
-              <li>&ldquo;turn off lights&rdquo;</li>
-              <li>&ldquo;turn on lights&rdquo;</li>
-              <li>&ldquo;open curtains&rdquo;</li>
-              <li>&ldquo;close curtains&rdquo;</li>
-              <li>&ldquo;emergency&rdquo;</li>
-              <li>&ldquo;disable gesture&rdquo; / &ldquo;mute mic&rdquo;</li>
+              {renderList(ACTION_COMMANDS)}
             </ul>
           </div>
         </div>

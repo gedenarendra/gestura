@@ -12,6 +12,7 @@ export function StatusBar({
   inputMode = "touch",
   privacyShield = {},
   themeMode = "teal",
+  visible = true,
   onOpenPrivacy,
   onOpenVoiceGuide,
 }) {
@@ -34,7 +35,12 @@ export function StatusBar({
 
   return (
     <div
-      className={`fixed top-2 left-1/2 z-40 flex w-[min(94%,720px)] -translate-x-1/2 items-center justify-between gap-2 rounded-full border px-3.5 py-1.5 text-xs shadow-md backdrop-blur-md ${
+      aria-hidden={!visible}
+      className={`fixed top-2 left-1/2 z-40 flex w-[min(94%,720px)] -translate-x-1/2 items-center justify-between gap-2 rounded-full border px-3.5 py-1.5 text-xs shadow-md backdrop-blur-md transition-[transform,opacity] duration-300 ease-out ${
+        visible
+          ? "pointer-events-auto translate-y-0 opacity-100"
+          : "pointer-events-none -translate-y-4 opacity-0"
+      } ${
         isDark
           ? "border-[#D4AF37]/40 bg-[#0F172A]/90 text-[#F8FAFC]"
           : "border-white/40 bg-white/88 text-[#142520]"

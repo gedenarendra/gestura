@@ -231,6 +231,7 @@ function App() {
           inputMode={inputMode}
           privacyShield={session.privacyShield}
           themeMode={session.themeMode}
+          visible={currentScreen === "landing"}
           onOpenPrivacy={() => setCurrentScreen("privacy")}
           onOpenVoiceGuide={() => setShowVoiceGuide(true)}
         />

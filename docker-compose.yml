@@ -1,0 +1,93 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: gestura-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: gestura
+      POSTGRES_PASSWORD: gestura_dev_password
+      POSTGRES_DB: gestura_db
+    ports:
+      - "5433:5432"
+    volumes:
+      - gestura_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gestura -d gestura_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  gestura-be:
+    build:
+      context: ./gestura-be
+    container_name: gestura-be
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PORT: 4000
+      DATABASE_URL: "postgresql://gestura:gestura_dev_password@postgres:5432/gestura_db?schema=public"
+      JWT_SECRET: "gestura-dev-jwt-secret-change-in-production"
+      DEVICE_JWT_SECRET: "gestura-dev-device-secret-change-in-production"
+      CORS_ORIGINS: "http://localhost:5000,http://localhost:5173,http://localhost:5174"
+    ports:
+      - "4000:4000"
+    volumes:
+      - ./gestura-be/src:/app/src
+      - ./gestura-be/prisma:/app/prisma
+
+  gestura-fe:
+    build:
+      context: ./gestura-fe
+    container_name: gestura-fe
+    restart: unless-stopped
+    depends_on:
+      - gestura-be
+    environment:
+      VITE_API_BASE: "http://localhost:4000/api/v1"
+      VITE_WS_BASE: "ws://localhost:4000/ws/staff-dashboard"
+      VITE_EDGE_WS_BASE: "ws://localhost:8765"
+      VITE_ROOM_ID: "33333333-3333-4333-8333-333333333101"
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./gestura-fe/src:/app/src
+      - ./gestura-fe/public:/app/public
+
+  gestura-staff:
+    build:
+      context: ./gestura-staff
+    container_name: gestura-staff
+    restart: unless-stopped
+    depends_on:
+      - gestura-be
+    environment:
+      VITE_API_BASE: "http://localhost:4000/api/v1"
+      VITE_WS_BASE: "ws://localhost:4000/ws/staff-dashboard"
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./gestura-staff/src:/app/src
+
+  gestura-edge:
+    build:
+      context: ./gestura-edge
+    container_name: gestura-edge
+    restart: unless-stopped
+    depends_on:
+      - gestura-be
+    environment:
+      SIMULATION_MODE: "true"
+      BACKEND_URL: "http://gestura-be:4000/api/v1"
+      DEVICE_ID: "22222222-2222-4222-8222-222222222101"
+      ROOM_ID: "33333333-3333-4333-8333-333333333101"
+      FIRMWARE_VERSION: "1.0.0-mvp"
+      EDGE_WS_PORT: "8765"
+    ports:
+      - "8765:8765"
+    volumes:
+      - ./gestura-edge:/app
+
+volumes:
+  gestura_pg_data:

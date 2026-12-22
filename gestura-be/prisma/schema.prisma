@@ -1,0 +1,148 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// 1. properties
+model Property {
+  id           String      @id @default(uuid()) @db.Uuid
+  name         String      @db.VarChar(150)
+  address      String      @db.Text
+  theme_config Json        @default("{}")
+  created_at   DateTime    @default(now()) @db.Timestamptz(6)
+
+  rooms       Room[]
+  menu_items  MenuItem[]
+  staff_users StaffUser[]
+
+  @@map("properties")
+}
+
+// 2. devices
+model Device {
+  id                    String    @id @default(uuid()) @db.Uuid
+  serial_number         String    @unique @db.VarChar(100)
+  firmware_version      String    @default("1.0.0") @db.VarChar(50)
+  last_heartbeat        DateTime? @db.Timestamptz(6)
+  privacy_shield_status Json      @default("{\"shutterClosed\":false,\"micMuted\":false,\"vacantMode\":false}")
+
+  room Room?
+
+  @@map("devices")
+}
+
+// 3. rooms
+model Room {
+  id              String  @id @default(uuid()) @db.Uuid
+  property_id     String  @db.Uuid
+  room_number     String  @db.VarChar(30)
+  status_occupied Boolean @default(true)
+  room_state      Json    @default("{\"acTemp\":24,\"acMode\":\"automatic\",\"lightsOn\":true,\"curtainPos\":50,\"doNotDisturb\":false}")
+  device_id       String? @unique @db.Uuid
+
+  property         Property         @relation(fields: [property_id], references: [id], onDelete: Cascade)
+  device           Device?          @relation(fields: [device_id], references: [id], onDelete: SetNull)
+  orders           Order[]
+  service_requests ServiceRequest[]
+
+  @@unique([property_id, room_number])
+  @@map("rooms")
+}
+
+// 4. menu_items
+model MenuItem {
+  id              String  @id @default(uuid()) @db.Uuid
+  property_id     String  @db.Uuid
+  category        String  @db.VarChar(80)
+  name            String  @db.VarChar(150)
+  description     String? @db.Text
+  price_idr       Int
+  image_url       String? @db.Text
+  is_umkm_partner Boolean @default(false)
+  is_available    Boolean @default(true)
+
+  property    Property    @relation(fields: [property_id], references: [id], onDelete: Cascade)
+  order_items OrderItem[]
+
+  @@index([property_id])
+  @@map("menu_items")
+}
+
+// 5. orders (tanpa identitas/nama tamu sesuai UU PDP)
+model Order {
+  id           String   @id @default(uuid()) @db.Uuid
+  room_id      String   @db.Uuid
+  total_amount Int
+  status       String   @default("Baru") @db.VarChar(30) // Baru | Diproses | Selesai
+  input_mode   String   @default("touch") @db.VarChar(20) // touch | gesture | voice
+  created_at   DateTime @default(now()) @db.Timestamptz(6)
+
+  room        Room        @relation(fields: [room_id], references: [id], onDelete: Cascade)
+  order_items OrderItem[]
+
+  @@index([room_id, status, created_at])
+  @@map("orders")
+}
+
+// 6. order_items
+model OrderItem {
+  id           String  @id @default(uuid()) @db.Uuid
+  order_id     String  @db.Uuid
+  menu_item_id String  @db.Uuid
+  quantity     Int
+  notes        String? @db.Text
+
+  order     Order    @relation(fields: [order_id], references: [id], onDelete: Cascade)
+  menu_item MenuItem @relation(fields: [menu_item_id], references: [id], onDelete: Restrict)
+
+  @@index([order_id])
+  @@map("order_items")
+}
+
+// 7. service_requests
+model ServiceRequest {
+  id                String   @id @default(uuid()) @db.Uuid
+  room_id           String   @db.Uuid
+  request_type      String   @db.VarChar(50) // housekeeping | call_receptionist | emergency | webrtc_call
+  status            String   @default("Baru") @db.VarChar(30) // Baru | Diproses | Selesai
+  notes             String?  @db.Text
+  response_time_sec Int?
+  created_at        DateTime @default(now()) @db.Timestamptz(6)
+
+  room Room @relation(fields: [room_id], references: [id], onDelete: Cascade)
+
+  @@index([room_id, status, created_at])
+  @@map("service_requests")
+}
+
+// 8. audit_logs
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  actor_role String   @db.VarChar(50)
+  action     String   @db.VarChar(120)
+  target_id  String   @db.Uuid
+  metadata   Json?
+  timestamp  DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([target_id, timestamp])
+  @@map("audit_logs")
+}
+
+// Tabel pendukung RBAC Staf & Teknisi
+model StaffUser {
+  id            String   @id @default(uuid()) @db.Uuid
+  property_id   String   @db.Uuid
+  username      String   @unique @db.VarChar(80)
+  password_hash String   @db.VarChar(255)
+  full_name     String   @db.VarChar(120)
+  role          String   @db.VarChar(40) // kitchen_bar | receptionist | hotel_manager | gestura_tech
+  created_at    DateTime @default(now()) @db.Timestamptz(6)
+
+  property Property @relation(fields: [property_id], references: [id], onDelete: Cascade)
+
+  @@map("staff_users")
+}

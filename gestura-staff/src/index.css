@@ -1,0 +1,5 @@
+@import "tailwindcss";
+
+.font-serif-brand {
+  font-family: Georgia, "Times New Roman", serif;
+}

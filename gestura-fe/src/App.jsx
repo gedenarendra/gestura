@@ -93,7 +93,7 @@ function App() {
       setInputMode("voice");
 
       if (intent.action === "wake_up") {
-        showToast("Gestura aktif, silakan ucapkan perintah.");
+        showToast("Gestura aktif — silakan ucapkan perintah suara");
       } else if (intent.action === "go_back") {
         setShowVoiceGuide(false);
         setCurrentScreen("landing");
